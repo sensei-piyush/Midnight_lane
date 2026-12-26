@@ -1,0 +1,79 @@
+import { IconArrowUpRight, IconStarFour } from './Icons';
+import type { AuthUser } from '../lib/types';
+
+interface SiteHeaderProps {
+  year: number;
+  soundOn: boolean;
+  onToggleSound: () => void;
+  authUser: AuthUser | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
+}
+
+export default function SiteHeader({
+  year,
+  soundOn,
+  onToggleSound,
+  authUser,
+  onSignIn,
+  onSignOut,
+}: SiteHeaderProps) {
+  return (
+    <header className="site-header">
+      <a className="brand" href="#journey" aria-label="Midnight Lane — back to the lane">
+        <span className="brand__mark" aria-hidden="true">
+          <IconStarFour width={17} height={17} />
+        </span>
+        <span className="brand__text">
+          <span className="brand__name">Midnight Lane</span>
+          <span className="brand__sub">New Year’s {year}</span>
+        </span>
+      </a>
+
+      <nav className="site-nav" aria-label="Primary">
+        <a href="#journey">The lane</a>
+        <a href="#promise">Leave a promise</a>
+        <a href="#wall">The wall</a>
+      </nav>
+
+      <div className="site-header__actions">
+        <button
+          type="button"
+          className={`sound-toggle ${soundOn ? 'is-on' : ''}`}
+          onClick={onToggleSound}
+          aria-pressed={soundOn}
+          aria-label={soundOn ? 'Turn ambient sound off' : 'Turn ambient sound on'}
+          title={soundOn ? 'Turn ambient sound off' : 'Turn ambient sound on'}
+        >
+          <span className="sound-toggle__bars" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </span>
+          <span className="sound-toggle__label">{soundOn ? 'Sound on' : 'Sound off'}</span>
+        </button>
+
+        {authUser ? (
+          <span className="header-user">
+            <span className="header-user__chip" title={authUser.email}>
+              <span className="header-user__avatar" aria-hidden="true">
+                {(authUser.displayName || '?').slice(0, 1).toUpperCase()}
+              </span>
+              <span className="header-user__name">{authUser.displayName || 'Signed in'}</span>
+            </span>
+            <button type="button" className="btn btn--small btn--glass" onClick={onSignOut}>
+              Sign out
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="btn btn--small btn--glass site-header__cta" onClick={onSignIn}>
+            <span className="site-header__cta-long">Sign in</span>
+            <span className="site-header__cta-short">Sign in</span>
+            <IconArrowUpRight width={16} height={16} />
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}
