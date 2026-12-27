@@ -185,14 +185,24 @@ export default function PromiseSection({
         preserveAspectRatio="none"
         aria-hidden="true"
       >
+        <defs>
+          <linearGradient id="promise-ridge-back" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#0a1a30" />
+            <stop offset="1" stopColor="#050d1b" />
+          </linearGradient>
+          <linearGradient id="promise-ridge-front" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#071427" />
+            <stop offset="1" stopColor="#050d1b" />
+          </linearGradient>
+        </defs>
         <path
           d="M0 320V238l96-44 88 34 118-82 102 68 130-34 96 46 108-96 98 62 116-24 92 48 104-74 92 46 94-36 108 52 88-30v122Z"
-          fill="#0a1a30"
+          fill="url(#promise-ridge-back)"
           opacity="0.75"
         />
         <path
           d="M0 320v-54l128-38 106 28 112-46 140 56 120-26 124 32 124-44 118 40 144-30 122 22 104-26 98 28v58Z"
-          fill="#071427"
+          fill="url(#promise-ridge-front)"
         />
       </svg>
 

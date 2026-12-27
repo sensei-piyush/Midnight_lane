@@ -9,9 +9,24 @@
   overflow: hidden;
   padding: clamp(92px, 10vw, 144px) 0 clamp(76px, 8vw, 116px);
   background:
-    radial-gradient(ellipse 66% 38% at 80% 2%, rgba(82, 122, 204, 0.2) 0%, rgba(82, 122, 204, 0) 66%),
-    radial-gradient(ellipse 52% 36% at 8% 20%, rgba(122, 100, 204, 0.11) 0%, rgba(122, 100, 204, 0) 68%),
+    radial-gradient(ellipse 66% 38% at 80% 16%, rgba(82, 122, 204, 0.2) 0%, rgba(82, 122, 204, 0) 66%),
+    radial-gradient(ellipse 52% 36% at 8% 26%, rgba(122, 100, 204, 0.11) 0%, rgba(122, 100, 204, 0) 68%),
     linear-gradient(180deg, #050d1b 0%, #050c19 38%, #040915 100%);
+}
+
+/* Seamless handover from the promise section: the wall's top edge is the
+   promise section's exact bottom colour (#050d1b), fading down over the
+   wall's own glows so no boundary line can be seen. */
+.wall::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 220px;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #050d1b 0%, rgba(5, 13, 27, 0.55) 45%, transparent 100%);
 }
 
 /* ---------------------------------- Sky ----------------------------------- */
