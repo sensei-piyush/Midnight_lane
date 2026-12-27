@@ -34,6 +34,7 @@ interface ResolutionWallProps {
   onSignIn: () => void;
   /** Hard gate: without a signed-in account the wall never renders data. */
   requiresAuth: boolean;
+  authLoading: boolean;
 }
 
 const PAGE_SIZE = 12;
@@ -60,6 +61,7 @@ export default function ResolutionWall({
   onRetry,
   onSignIn,
   requiresAuth,
+  authLoading,
 }: ResolutionWallProps) {
   const [filter, setFilter] = useState<WallFilter>('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -142,7 +144,7 @@ export default function ResolutionWall({
     }
   };
 
-  const loading = status === 'loading' && !wall;
+  const loading = (status === 'loading' && !wall) || authLoading;
   const failed = status === 'error' && !wall;
   // Signed-out visitors never see wall data — not even offline-fallback
   // cache. The lock wins over whatever the local wall state holds.
@@ -192,11 +194,11 @@ export default function ResolutionWall({
             </p>
             <div className="wall__stats">
               <div className="wall__stat">
-                <strong>{wall && !locked ? wall.total : '—'}</strong>
+                <strong>{wall && !locked && !authLoading ? wall.total : '—'}</strong>
                 <span>promises glowing</span>
               </div>
               <div className="wall__stat">
-                <strong>{wall && !locked ? wall.totalCheers : '—'}</strong>
+                <strong>{wall && !locked && !authLoading ? wall.totalCheers : '—'}</strong>
                 <span>little flames lit</span>
               </div>
               <div className="wall__stat">
@@ -207,7 +209,7 @@ export default function ResolutionWall({
           </div>
         </Reveal>
 
-        {wall && !failed && !locked && (
+        {wall && !failed && !locked && !authLoading && (
           <Reveal className="wall__toolbar" delay={70}>
             <div className="wall__filters" role="group" aria-label="Filter promises">
               {filters.map((item) => {
@@ -272,7 +274,7 @@ export default function ResolutionWall({
           </div>
         )}
 
-        {locked && (
+        {locked && !loading && (
           <div className="wall__state wall__state--empty">
             <span className="wall__state-icon" aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
@@ -336,7 +338,7 @@ export default function ResolutionWall({
           </div>
         )}
 
-        {!failed && !locked && filtered.length > 0 && (
+        {!failed && !locked && !authLoading && filtered.length > 0 && (
           <div className="wall__masonry">
             {visible.map((resolution, index) => (
               <PromiseCard

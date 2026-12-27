@@ -812,9 +812,9 @@ fieldset {
   z-index: 2;
   padding: clamp(48px, 6vw, 72px) 0 26px;
   background:
+    linear-gradient(180deg, #050d1b 0%, transparent 160px),
     radial-gradient(ellipse 60% 90% at 50% 0%, rgba(26, 52, 92, 0.32), transparent 70%),
     var(--ink-1000);
-  border-top: 1px solid rgba(206, 225, 250, 0.08);
 }
 
 .site-footer__inner {

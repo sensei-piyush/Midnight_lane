@@ -182,6 +182,7 @@ export default function Journey({ year, countdown, reducedMotion }: JourneyProps
 
         <div className="journey__vignette" aria-hidden="true" />
         <div className="journey__arrival-glow" ref={arrivalGlowRef} aria-hidden="true" />
+        <div className="journey__exit-fade" aria-hidden="true" />
         <div className="journey__grain" aria-hidden="true" />
 
         <div className="journey__chapters">

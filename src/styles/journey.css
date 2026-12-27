@@ -7,7 +7,7 @@
   position: relative;
   height: 540vh;
   height: 540svh;
-  background: var(--ink-950);
+  background: linear-gradient(180deg, var(--ink-950) 0%, #040812 100%);
 }
 
 .journey__sticky {
@@ -120,6 +120,27 @@
     );
   mix-blend-mode: screen;
   will-change: opacity;
+}
+
+/* Melts the bottom of the 3D scene into the promise section's top colour
+   (#040812) so the journey hands over seamlessly instead of cutting like
+   a slide change. */
+.journey__exit-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 38vh;
+  height: 38svh;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 8, 18, 0) 0%,
+    rgba(4, 8, 18, 0) 40%,
+    rgba(4, 8, 18, 0.66) 76%,
+    #040812 100%
+  );
 }
 
 .journey__grain {

@@ -35,6 +35,7 @@ interface PromiseSectionProps {
   totalPromises: number;
   recentInitials: Array<{ initial: string; accent: string }>;
   authUser: AuthUser | null;
+  authLoading: boolean;
   wallLocked: boolean;
   myResolution: Resolution | null;
   onSignIn: () => void;
@@ -54,6 +55,7 @@ export default function PromiseSection({
   totalPromises,
   recentInitials,
   authUser,
+  authLoading,
   wallLocked,
   myResolution,
   onSignIn,
@@ -277,7 +279,19 @@ export default function PromiseSection({
 
         <Reveal className="promise__form-wrap" delay={120}>
           <div className="promise-form__glow" aria-hidden="true" />
-          {!authUser ? (
+          {authLoading ? (
+            <div className="promise-form promise-form--locked" aria-busy="true">
+              <span className="promise-form__lock-icon" aria-hidden="true">
+                <IconStarFour width={20} height={20} />
+              </span>
+              <p className="promise-form__eyebrow">One moment</p>
+              <h3 id="promise-form-title">Checking your sign-in…</h3>
+              <p className="promise-form__locked-copy">
+                If you have already signed in, your form and the wall open right here — no
+                second sign-in needed.
+              </p>
+            </div>
+          ) : !authUser ? (
             <div className="promise-form promise-form--locked">
               <span className="promise-form__lock-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

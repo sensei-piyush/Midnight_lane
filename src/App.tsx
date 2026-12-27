@@ -95,6 +95,18 @@ export default function App() {
     void refresh();
   }, [auth, notify, refresh]);
 
+  // Whenever a sign-in lands (modal, Google return, session restore),
+  // re-read the wall once with the new session so a raced 401 from the
+  // first load can never leave the wall locked behind a signed-in user.
+  const authUserId = auth.user?.id ?? null;
+  const prevAuthUserIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (authUserId && prevAuthUserIdRef.current !== authUserId) {
+      void refresh();
+    }
+    prevAuthUserIdRef.current = authUserId;
+  }, [authUserId, refresh]);
+
   const myResolution = useMemo(() => {
     if (!wall) return null;
     return (
@@ -205,7 +217,8 @@ export default function App() {
           totalPromises={wall?.total ?? 0}
           recentInitials={auth.user ? recentInitials : []}
           authUser={auth.user}
-          wallLocked={!auth.user || status === 'locked'}
+          authLoading={auth.loading}
+          wallLocked={!auth.loading && (!auth.user || status === 'locked')}
           myResolution={myResolution}
           onSignIn={openSignIn}
           onSubmit={handleCreated}
@@ -224,7 +237,8 @@ export default function App() {
           onNotify={notify}
           onRetry={handleRetry}
           onSignIn={openSignIn}
-          requiresAuth={!auth.user}
+          requiresAuth={!auth.loading && !auth.user}
+          authLoading={auth.loading}
         />
       </main>
 

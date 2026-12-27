@@ -51,9 +51,8 @@ export function useAuth(): UseAuth {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const cfg = await fetchAuthConfig();
-      if (cancelled) return;
-      setConfig(cfg);
+      // Config loads in parallel — it must not delay session resolution.
+      const cfgPromise = fetchAuthConfig();
 
       // Google returns either PKCE (?code=) or legacy hash tokens.
       const hash = new URLSearchParams(window.location.hash.slice(1));
@@ -96,7 +95,11 @@ export function useAuth(): UseAuth {
         const me = await fetchMe().catch(() => null);
         if (!cancelled && me) applyMe(me);
       }
-      if (!cancelled) setLoading(false);
+      const cfg = await cfgPromise.catch(() => null);
+      if (!cancelled) {
+        if (cfg) setConfig(cfg);
+        setLoading(false);
+      }
     })();
     return () => {
       cancelled = true;
