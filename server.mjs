@@ -259,11 +259,12 @@ const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '
 /* ------------------------------------------------------------------ */
 
 export class ResolutionStore {
-  constructor(dataFile = DEFAULT_DATA_FILE, { supabase = null } = {}) {
+  constructor(dataFile = DEFAULT_DATA_FILE, { supabase = null, memoryOnly = false } = {}) {
     this.dataFile = dataFile;
     this.supabase = supabase;
+    this.memoryOnly = memoryOnly;
     this.ready = Promise.resolve();
-    this.items = supabase ? [] : this.#load();
+    this.items = supabase || memoryOnly ? [] : this.#load();
     if (supabase) {
       this.ready = supabase
         .list()
@@ -318,7 +319,8 @@ export class ResolutionStore {
 
   #persist(items = this.items) {
     // Supabase mode keeps its data in Postgres, not in a local file.
-    if (this.supabase) return;
+    // Memory-only (serverless without Supabase) keeps it in process memory.
+    if (this.supabase || this.memoryOnly) return;
     mkdirSync(dirname(this.dataFile), { recursive: true });
     const tempFile = `${this.dataFile}.${process.pid}.tmp`;
     writeFileSync(tempFile, JSON.stringify(items, null, 2), 'utf8');
@@ -509,14 +511,15 @@ function profileToRow(profile) {
  * data/users.json — good for single-machine hosting and development.
  */
 export class AccountStore {
-  constructor({ dataDir, supabaseClient = null, supabaseAuth = null }) {
+  constructor({ dataDir, supabaseClient = null, supabaseAuth = null, memoryOnly = false }) {
     this.dataDir = dataDir;
     this.supabaseClient = supabaseClient;
     this.supabaseAuth = supabaseAuth;
+    this.memoryOnly = memoryOnly;
     this.usersFile = join(dataDir, 'users.json');
     this.users = [];
     this.sessions = new Map();
-    if (!this.usingSupabase) this.#loadLocal();
+    if (!this.usingSupabase && !memoryOnly) this.#loadLocal();
   }
 
   get usingSupabase() {
@@ -536,7 +539,7 @@ export class AccountStore {
   }
 
   #persistLocal() {
-    if (this.usingSupabase) return;
+    if (this.usingSupabase || this.memoryOnly) return;
     writeJsonAtomic(this.usersFile, {
       users: this.users,
       sessions: [...this.sessions.values()],
@@ -673,11 +676,12 @@ export class AccountStore {
 }
 
 export class AuditStore {
-  constructor({ dataDir, supabaseClient = null }) {
+  constructor({ dataDir, supabaseClient = null, memoryOnly = false }) {
     this.supabaseClient = supabaseClient;
+    this.memoryOnly = memoryOnly;
     this.auditFile = join(dataDir, 'audit.json');
     this.entries = [];
-    if (!supabaseClient) {
+    if (!supabaseClient && !memoryOnly) {
       const data = readJsonFile(this.auditFile, []);
       this.entries = Array.isArray(data) ? data : [];
     }
@@ -712,7 +716,7 @@ export class AuditStore {
     }
     this.entries.unshift(entry);
     if (this.entries.length > 3000) this.entries.length = 3000;
-    writeJsonAtomic(this.auditFile, this.entries);
+    if (!this.memoryOnly) writeJsonAtomic(this.auditFile, this.entries);
     return entry;
   }
 
@@ -754,8 +758,9 @@ const SETTINGS_KEYS = {
 };
 
 export class SettingsStore {
-  constructor({ dataDir, supabaseClient = null }) {
+  constructor({ dataDir, supabaseClient = null, memoryOnly = false }) {
     this.supabaseClient = supabaseClient;
+    this.memoryOnly = memoryOnly;
     this.settingsFile = join(dataDir, 'settings.json');
     this.cache = { ...DEFAULT_SETTINGS };
     this.ready = Promise.resolve();
@@ -768,7 +773,7 @@ export class SettingsStore {
         .catch((error) => {
           console.error('[midnight-lane] Could not load settings from Supabase:', error.message);
         });
-    } else {
+    } else if (!memoryOnly) {
       const data = readJsonFile(this.settingsFile, {});
       if (data && typeof data === 'object') {
         for (const [key, value] of Object.entries(data)) this.#applyValue(key, value);
@@ -806,7 +811,7 @@ export class SettingsStore {
           'key',
         );
       }
-    } else {
+    } else if (!this.memoryOnly) {
       writeJsonAtomic(this.settingsFile, this.cache);
     }
     return this.get();
@@ -1023,10 +1028,14 @@ export function createMidnightServer({
   const supabaseClient = supabase === undefined ? supabaseClientFromEnv() : supabase;
   const supabaseAuth = supabaseAuthFromEnv();
   const dataDir = dirname(dataFile);
-  const store = new ResolutionStore(dataFile, { supabase: supabaseClient });
-  const accounts = new AccountStore({ dataDir, supabaseClient, supabaseAuth });
-  const audit = new AuditStore({ dataDir, supabaseClient });
-  const settings = new SettingsStore({ dataDir, supabaseClient });
+  // Serverless (Vercel) filesystems are read-only/ephemeral: without
+  // Supabase, keep everything in process memory instead of failing writes.
+  const memoryOnly =
+    !supabaseClient && (process.env.VERCEL === '1' || process.env.MIDNIGHT_MEMORY_ONLY === '1');
+  const store = new ResolutionStore(dataFile, { supabase: supabaseClient, memoryOnly });
+  const accounts = new AccountStore({ dataDir, supabaseClient, supabaseAuth, memoryOnly });
+  const audit = new AuditStore({ dataDir, supabaseClient, memoryOnly });
+  const settings = new SettingsStore({ dataDir, supabaseClient, memoryOnly });
   const allowCreate = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 12 });
   const allowCheer = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 120 });
   const allowAuth = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
@@ -1321,7 +1330,7 @@ export function createMidnightServer({
     }
   }
 
-  const server = http.createServer(async (req, res) => {
+  const requestHandler = async (req, res) => {
     securityHeaders(res);
 
     let url;
@@ -2245,9 +2254,10 @@ export function createMidnightServer({
         res.end();
       }
     }
-  });
+  };
 
-  return { server, store, accounts, audit, settings };
+  const server = http.createServer(requestHandler);
+  return { server, store, accounts, audit, settings, requestHandler };
 }
 
 async function start() {

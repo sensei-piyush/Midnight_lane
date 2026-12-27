@@ -261,6 +261,30 @@ serving blocks path traversal, sends `404` for missing assets (never the HTML sh
 
 ---
 
+## Deploying on Vercel
+
+The repo is Vercel-ready: a static Vite build plus one serverless function
+(`api/index.mjs`) wrapping the same Node handler used locally. `vercel.json` wires the
+build, `/api/*` rewrites, and the `/admin` SPA route.
+
+1. Push the repo to GitHub (`.env` is gitignored — it must never be committed).
+2. In the Vercel dashboard: **Add New → Project** → import the repo (framework preset
+   **Vite** is auto-detected from `vercel.json`). Deploy.
+3. **Project Settings → Environment Variables** (Production): add the same values as
+   your local `.env`:
+   - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` — **required for
+     persistence**: serverless filesystems are ephemeral, so without Supabase the API
+     runs in-memory only and loses data on cold starts.
+   - `ADMIN_EMAILS` (your owner email), `ADMIN_PASSWORD`, optional `ADMIN_SESSION_SECRET`.
+4. Run `supabase/schema.sql` once in the Supabase SQL Editor (tables must exist).
+5. Supabase → Authentication → URL Configuration: add your production redirect URL
+   (`https://<your-domain>/**`) so Google sign-in can return. The Google Cloud redirect
+   URI stays the Supabase callback (`https://<project>.supabase.co/auth/v1/callback`).
+
+Local `npm start` / `npm run dev` workflows are unchanged.
+
+---
+
 ## Testing
 
 ```bash
