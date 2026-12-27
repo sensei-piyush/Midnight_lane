@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  fetchAdminMe,
+  adminLogout,
+  adminPasswordLogin,
+  adminRefresh,
   fetchAdminResolutions,
   fetchAdminUsers,
   fetchAudit,
@@ -20,6 +22,7 @@ import type {
 } from '../lib/admin';
 import {
   WallApiError,
+  exchangeGoogleCode,
   exchangeGoogleSession,
   fetchAuthConfig,
   signInRequest,
@@ -54,6 +57,10 @@ function fmtDate(value: string | null | undefined): string {
   });
 }
 
+// Every fresh visit to /admin starts at the gate. Neither a remembered
+// user session nor the password cookie auto-enters the dashboard — the
+// owner password (or owner email sign-in) must be entered in this load.
+
 function statusPill(status: string | null | undefined) {
   const key = status ?? 'published';
   return <span className={`admin-pill admin-pill--${key}`}>{key}</span>;
@@ -66,6 +73,7 @@ export default function AdminApp() {
   const [gateError, setGateError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [ownerPassword, setOwnerPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -122,24 +130,39 @@ export default function AdminApp() {
 
       const hash = new URLSearchParams(window.location.hash.slice(1));
       const accessToken = hash.get('access_token');
-      if (accessToken) {
-        try {
-          await exchangeGoogleSession(accessToken, hash.get('refresh_token'));
-        } catch {
-          /* fall through to the gate check below */
+      const code = new URLSearchParams(window.location.search).get('code');
+      if (code || accessToken) {
+        let seenCode = false;
+        if (code) {
+          try {
+            seenCode = sessionStorage.getItem('ml-oauth-code') === code;
+            if (!seenCode) sessionStorage.setItem('ml-oauth-code', code);
+          } catch {
+            seenCode = false;
+          }
         }
-        window.history.replaceState(null, '', window.location.pathname);
+        if (!seenCode) {
+          try {
+            if (code) await exchangeGoogleCode(code);
+            else await exchangeGoogleSession(accessToken as string, hash.get('refresh_token'));
+          } catch (error) {
+            if (!cancelled) {
+              setGateError(
+                error instanceof WallApiError
+                  ? error.message
+                  : 'Google sign-in could not be finished. Please try again with the owner email.',
+              );
+            }
+          }
+        }
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('code');
+        cleanUrl.hash = '';
+        window.history.replaceState(null, '', cleanUrl.toString());
       }
 
-      try {
-        const me = await fetchAdminMe();
-        if (!cancelled && me.isAdmin && me.user) {
-          await enterDashboard(me.user);
-          return;
-        }
-      } catch {
-        /* offline or server issue — show the gate */
-      }
+      // Deliberately no auto-entry: even a valid owner session from the
+      // public site must re-enter through the gate on every visit.
       if (!cancelled) setStage('gate');
     })();
     return () => {
@@ -168,17 +191,53 @@ export default function AdminApp() {
     }
   };
 
+  const handlePasswordLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setGateError(null);
+    try {
+      const me = await adminPasswordLogin(ownerPassword);
+      if (!me.isAdmin || !me.user) {
+        setGateError('Incorrect owner password.');
+        return;
+      }
+      setOwnerPassword('');
+      await enterDashboard(me.user);
+    } catch (error) {
+      setGateError(
+        error instanceof WallApiError ? error.message : 'Could not sign in. Please try again.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const beginGoogle = () => {
-    if (!config?.supabaseUrl) return;
-    const redirectTo = encodeURIComponent(`${window.location.origin}/admin`);
-    window.location.href = `${config.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${redirectTo}`;
+    const next = encodeURIComponent('/admin');
+    const returnTo = encodeURIComponent(window.location.origin);
+    window.location.href = `/api/auth/google?next=${next}&return_to=${returnTo}`;
   };
 
   const handleSignOut = async () => {
+    await adminLogout();
     await signOutRequest();
     setStage('gate');
     setAdminUser(null);
   };
+
+  // Keep the password session alive only while the panel stays open.
+  useEffect(() => {
+    if (stage !== 'dashboard' || adminUser?.id !== 'owner') return;
+    const timer = window.setInterval(async () => {
+      const ok = await adminRefresh();
+      if (!ok) {
+        setGateError('Session expired — enter the owner password again.');
+        setStage('gate');
+      }
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [stage, adminUser?.id]);
 
   const flash = (message: string) => {
     setNotice(message);
@@ -315,8 +374,8 @@ export default function AdminApp() {
           <h1>Owner Access Only</h1>
           <p>
             This control center is reserved for Piyush. The panel is public so everyone knows
-            where the controls live — but only the owner account on the server allowlist can get
-            past this door.
+            where the controls live — but only the owner account on the server allowlist, or
+            the owner password, can get past this door.
           </p>
 
           {gateError && (
@@ -362,6 +421,30 @@ export default function AdminApp() {
             </div>
             <button type="submit" className="btn btn--gold admin-submit" disabled={busy}>
               {busy ? 'Checking…' : 'Enter control center'}
+            </button>
+          </form>
+
+          <p className="auth-divider" aria-hidden="true">
+            <span>or owner password</span>
+          </p>
+          <form onSubmit={handlePasswordLogin} noValidate>
+            <div className="field">
+              <div className="field__head">
+                <label htmlFor="admin-owner-password">Owner password</label>
+                <span className="field__hint">Piyush only</span>
+              </div>
+              <input
+                id="admin-owner-password"
+                type="password"
+                className="text-input"
+                value={ownerPassword}
+                autoComplete="current-password"
+                onChange={(event) => setOwnerPassword(event.target.value)}
+                placeholder="••••••••••"
+              />
+            </div>
+            <button type="submit" className="btn btn--outline admin-submit" disabled={busy}>
+              {busy ? 'Checking…' : 'Enter with owner password'}
             </button>
           </form>
 

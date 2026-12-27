@@ -589,6 +589,79 @@ test('admin: allowlist gates the panel, bans block login, settings pause submiss
   }
 });
 
+test('admin: owner password login grants dashboard access, wrong password does not', async () => {
+  const dir = makeTempDir();
+  const previous = process.env.ADMIN_PASSWORD;
+  process.env.ADMIN_PASSWORD = 'test-admin-pass-9';
+  try {
+    await withServer(
+      { dataFile: join(dir, 'resolutions.json'), rateLimit: false },
+      async ({ base }) => {
+        const wrong = await fetch(`${base}/api/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: 'not-the-password' }),
+        });
+        assert.equal(wrong.status, 401);
+
+        const right = await fetch(`${base}/api/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: 'test-admin-pass-9' }),
+        });
+        assert.equal(right.status, 200);
+        const cookie = (right.headers.get('set-cookie') || '').split(';')[0];
+        assert.ok(cookie.startsWith('ml_admin='), 'admin session cookie should be set');
+
+        const overview = await fetch(`${base}/api/admin/overview`, {
+          headers: { Cookie: cookie },
+        });
+        assert.equal(overview.status, 200, 'admin cookie alone opens the dashboard API');
+        assert.ok(
+          (right.headers.get('set-cookie') || '').includes('Max-Age=1800'),
+          'admin password session should be short-lived (30 minutes)',
+        );
+
+        const me = await fetch(`${base}/api/admin/me`, { headers: { Cookie: cookie } });
+        assert.equal(me.status, 200);
+        const meBody = await me.json();
+        assert.equal(meBody.isAdmin, true);
+        assert.equal(meBody.authMethod, 'password');
+
+        const refreshed = await fetch(`${base}/api/admin/refresh`, {
+          method: 'POST',
+          headers: { Cookie: cookie },
+        });
+        assert.equal(refreshed.status, 200, 'open-panel refresh slides the session');
+        const refreshDenied = await fetch(`${base}/api/admin/refresh`, { method: 'POST' });
+        assert.equal(refreshDenied.status, 401);
+
+        const logout = await fetch(`${base}/api/admin/logout`, {
+          method: 'POST',
+          headers: { Cookie: cookie },
+        });
+        assert.equal(logout.status, 200);
+
+        // Simulated restart: a fresh server instance (same env) still
+        // accepts the cookie issued before the restart.
+        await withServer(
+          { dataFile: join(dir, 'resolutions.json'), rateLimit: false },
+          async ({ base: restartedBase }) => {
+            const afterRestart = await fetch(`${restartedBase}/api/admin/overview`, {
+              headers: { Cookie: cookie },
+            });
+            assert.equal(afterRestart.status, 200, 'admin session survives a server restart');
+          },
+        );
+      },
+    );
+  } finally {
+    if (previous === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /* ------------------------------------------------------------------ */
 /*  Static hosting                                                     */
 /* ------------------------------------------------------------------ */

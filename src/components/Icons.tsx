@@ -134,6 +134,15 @@ export function IconRefresh(props: IconProps) {
   );
 }
 
+export function IconShield(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 3.2 5 5.6v5.2c0 4.6 3 7.9 7 9.4 4-1.5 7-4.8 7-9.4V5.6L12 3.2Z" />
+      <path d="m9.3 11.8 2 2 3.6-3.9" />
+    </svg>
+  );
+}
+
 const GLYPH_ICONS: Record<CelebrationGlyphName, (props: IconProps) => JSX.Element> = {
   home: IconHome,
   friends: IconFriends,

@@ -291,6 +291,9 @@ export default function ResolutionWall({
                 <IconArrowUpRight width={17} height={17} aria-hidden="true" />
               </button>
             </div>
+            <a className="wall__state-admin-link" href="/admin">
+              Owner? Admin Panel →
+            </a>
           </div>
         )}
 

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  WallApiError,
+  exchangeGoogleCode,
   exchangeGoogleSession,
   fetchAuthConfig,
   fetchMe,
@@ -16,6 +18,8 @@ export interface UseAuth {
   config: AuthConfig | null;
   loading: boolean;
   needsDisplayName: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   signIn: (email: string, password: string) => Promise<MeResponse>;
   signUp: (
     email: string,
@@ -34,6 +38,9 @@ export function useAuth(): UseAuth {
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsDisplayName, setNeedsDisplayName] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const clearAuthError = useCallback(() => setAuthError(null), []);
 
   const applyMe = useCallback((me: MeResponse) => {
     setUser(me.user);
@@ -48,21 +55,45 @@ export function useAuth(): UseAuth {
       if (cancelled) return;
       setConfig(cfg);
 
-      // Google OAuth returns tokens in the URL hash — exchange them for a
-      // server session cookie, then scrub the address bar.
+      // Google returns either PKCE (?code=) or legacy hash tokens.
       const hash = new URLSearchParams(window.location.hash.slice(1));
       const accessToken = hash.get('access_token');
       const refreshToken = hash.get('refresh_token');
-      if (accessToken) {
-        try {
-          const me = await exchangeGoogleSession(accessToken, refreshToken);
-          if (!cancelled) applyMe(me);
-        } catch {
-          /* expired sign-in; me fetch below will settle state */
+      const code = new URLSearchParams(window.location.search).get('code');
+      if (code || accessToken) {
+        // One-time codes must be exchanged exactly once — React dev mounts
+        // effects twice, and a second exchange would fail spuriously.
+        let seenCode = false;
+        if (code) {
+          try {
+            seenCode = sessionStorage.getItem('ml-oauth-code') === code;
+            if (!seenCode) sessionStorage.setItem('ml-oauth-code', code);
+          } catch {
+            seenCode = false;
+          }
         }
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        try {
+          const me = seenCode
+            ? await fetchMe()
+            : code
+              ? await exchangeGoogleCode(code)
+              : await exchangeGoogleSession(accessToken as string, refreshToken);
+          if (!cancelled && me) applyMe(me);
+        } catch (error) {
+          if (!cancelled && !seenCode) {
+            setAuthError(
+              error instanceof WallApiError
+                ? error.message
+                : 'Google sign-in could not be finished on the lane. Please try again.',
+            );
+          }
+        }
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('code');
+        cleanUrl.hash = '';
+        window.history.replaceState(null, '', cleanUrl.toString());
       } else {
-        const me = await fetchMe();
+        const me = await fetchMe().catch(() => null);
         if (!cancelled && me) applyMe(me);
       }
       if (!cancelled) setLoading(false);
@@ -106,23 +137,21 @@ export function useAuth(): UseAuth {
     setNeedsDisplayName(false);
   }, []);
 
-  const beginGoogle = useCallback(
-    (redirectPath = '/') => {
-      const base = config?.supabaseUrl;
-      if (!base) return;
-      const redirectTo = encodeURIComponent(`${window.location.origin}${redirectPath}`);
-      window.location.href = `${base}/auth/v1/authorize?provider=google&redirect_to=${redirectTo}`;
-    },
-    [config],
-  );
+  const beginGoogle = useCallback((redirectPath = '/') => {
+    const next = encodeURIComponent(redirectPath);
+    const returnTo = encodeURIComponent(window.location.origin);
+    window.location.href = `/api/auth/google?next=${next}&return_to=${returnTo}`;
+  }, []);
 
   const refreshMe = useCallback(async () => {
-    const me = await fetchMe();
-    if (me) applyMe(me);
-    else {
-      setUser(null);
-      setIsAdmin(false);
-      setNeedsDisplayName(false);
+    try {
+      const me = await fetchMe();
+      if (me) applyMe(me);
+      // No match / transient failure: keep the user we already know about
+      // this session. A failed refresh must never bounce someone who just
+      // signed in back to the sign-in prompt.
+    } catch {
+      /* keep current signed-in state */
     }
   }, [applyMe]);
 
@@ -132,6 +161,8 @@ export function useAuth(): UseAuth {
     config,
     loading,
     needsDisplayName,
+    authError,
+    clearAuthError,
     signIn,
     signUp,
     setDisplayName,

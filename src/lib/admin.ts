@@ -4,6 +4,7 @@ import type { AuthUser, Resolution } from './types';
 export interface AdminMe {
   isAdmin: boolean;
   user?: AuthUser;
+  authMethod?: 'password' | 'account';
 }
 
 export interface AdminUser extends AuthUser {
@@ -45,11 +46,37 @@ export interface SiteSettings {
   profanityFilter: boolean;
 }
 
+export async function adminPasswordLogin(password: string): Promise<AdminMe> {
+  const raw = await requestJson<unknown>('/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+  const record = raw as { isAdmin?: boolean; user?: AuthUser; authMethod?: AdminMe['authMethod'] };
+  return { isAdmin: Boolean(record?.isAdmin), user: record?.user, authMethod: record?.authMethod };
+}
+
+export async function adminRefresh(): Promise<boolean> {
+  try {
+    await requestJson<unknown>('/admin/refresh', { method: 'POST', body: '{}' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function adminLogout(): Promise<void> {
+  try {
+    await requestJson<unknown>('/admin/logout', { method: 'POST', body: '{}' });
+  } catch {
+    /* cookie clearing is best-effort */
+  }
+}
+
 export async function fetchAdminMe(): Promise<AdminMe> {
   try {
     const raw = await requestJson<unknown>('/admin/me');
-    const record = raw as { isAdmin?: boolean; user?: AuthUser };
-    return { isAdmin: Boolean(record?.isAdmin), user: record?.user };
+    const record = raw as { isAdmin?: boolean; user?: AuthUser; authMethod?: AdminMe['authMethod'] };
+    return { isAdmin: Boolean(record?.isAdmin), user: record?.user, authMethod: record?.authMethod };
   } catch (error) {
     if (error instanceof WallApiError && (error.status === 401 || error.status === 403)) {
       return { isAdmin: false };

@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
   createReadStream,
   existsSync,
@@ -213,6 +213,8 @@ export function createSupabaseAuthClient({ url, anonKey, fetchImpl = fetch }) {
     me: (accessToken) => call('/user', { accessToken }),
     refresh: (refreshToken) =>
       call('/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: refreshToken } }),
+    exchangeCode: (code, verifier) =>
+      call('/token?grant_type=pkce', { method: 'POST', body: { auth_code: code, code_verifier: verifier } }),
     logout: (accessToken) => call('/logout', { method: 'POST', accessToken }),
   };
 }
@@ -1028,6 +1030,19 @@ export function createMidnightServer({
   const allowCreate = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 12 });
   const allowCheer = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 120 });
   const allowAuth = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
+  const allowAdminLogin = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 10 });
+  const ADMIN_SESSION_SECONDS = 30 * 60;
+  const ADMIN_COOKIE = 'ml_admin';
+  // Stable across restarts: derived from ADMIN_SESSION_SECRET when set,
+  // otherwise from ADMIN_PASSWORD itself — so the owner stays signed in
+  // through `npm run dev` restarts, and changing the password (or secret)
+  // invalidates every outstanding admin session.
+  const adminTokenSecret = createHash('sha256')
+    .update(
+      process.env.ADMIN_SESSION_SECRET ||
+        `midnight-lane-admin:${process.env.ADMIN_PASSWORD || randomBytes(32).toString('hex')}`,
+    )
+    .digest();
 
   /* ------------------------- auth helpers ------------------------- */
 
@@ -1089,6 +1104,8 @@ export function createMidnightServer({
     if (refreshToken) {
       cookies.push(`ml_refresh=${encodeURIComponent(refreshToken)}; ${cookieAttrs(req)}`);
     }
+    // The one-time OAuth verifier is always cleared once a session exists.
+    cookies.push(`ml_oauth_verifier=; ${cookieAttrs(req).replace(`Max-Age=${SESSION_MAX_AGE_SECONDS}`, 'Max-Age=0')}`);
     res.setHeader('Set-Cookie', cookies);
   };
 
@@ -1099,6 +1116,59 @@ export function createMidnightServer({
       `ml_access=; ${attrs}`,
       `ml_refresh=; ${attrs}`,
     ]);
+  };
+
+  /* Owner-password admin session (alternative to the account allowlist).
+     The password itself lives only in the server's ADMIN_PASSWORD env var;
+     the browser receives a signed, expiring httpOnly cookie. */
+  const adminOwnerProfile = () => {
+    const firstEmail =
+      (process.env.ADMIN_EMAILS || '')
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean)[0] || 'owner@lane.local';
+    return {
+      id: 'owner',
+      email: firstEmail,
+      displayName: 'Piyush (Owner)',
+      status: 'active',
+      warnings: 0,
+      createdAt: new Date().toISOString(),
+      lastActivityAt: new Date().toISOString(),
+    };
+  };
+
+  const createAdminToken = () => {
+    const payload = Buffer.from(
+      JSON.stringify({ exp: Date.now() + ADMIN_SESSION_SECONDS * 1000, nonce: randomBytes(8).toString('hex') }),
+    ).toString('base64url');
+    const signature = createHmac('sha256', adminTokenSecret).update(payload).digest('base64url');
+    return `${payload}.${signature}`;
+  };
+
+  const hasAdminSession = (req) => {
+    const token = parseCookies(req)[ADMIN_COOKIE];
+    if (!token) return false;
+    const [payload, signature] = token.split('.');
+    if (!payload || !signature) return false;
+    const expected = createHmac('sha256', adminTokenSecret).update(payload).digest('base64url');
+    const given = Buffer.from(signature);
+    const wanted = Buffer.from(expected);
+    if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return false;
+    try {
+      const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+      return typeof parsed.exp === 'number' && parsed.exp > Date.now();
+    } catch {
+      return false;
+    }
+  };
+
+  const clearAdminCookie = (res, req) => {
+    const attrs = cookieAttrs(req).replace(
+      `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+      'Max-Age=0',
+    );
+    res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; ${attrs}`);
   };
 
   const serializeProfile = (profile) =>
@@ -1127,12 +1197,27 @@ export function createMidnightServer({
   };
 
   /** Resolve the signed-in profile from cookies, or null. Refreshes Supabase tokens when needed. */
+  async function ensureSupabaseProfile(authUser) {
+    if (!authUser?.id) return null;
+    const existing = await accounts.getById(authUser.id).catch(() => null);
+    if (existing) return existing;
+    const suggested = authUser.user_metadata?.full_name || authUser.user_metadata?.name || '';
+    const nameCheck = checkDisplayNameFor(authUser.email || '', suggested);
+    return accounts
+      .createProfile({
+        id: authUser.id,
+        email: authUser.email || '',
+        displayName: nameCheck.ok ? nameCheck.value.name : '',
+      })
+      .catch(() => null);
+  }
+
   async function getAuth(req, res) {
     const cookies = parseCookies(req);
     if (accounts.usingSupabase && cookies.ml_access) {
       try {
         const authUser = await accounts.supabaseAuth.me(cookies.ml_access);
-        const profile = authUser?.id ? await accounts.getById(authUser.id) : null;
+        const profile = await ensureSupabaseProfile(authUser);
         if (profile) return profile;
       } catch {
         if (cookies.ml_refresh) {
@@ -1146,7 +1231,7 @@ export function createMidnightServer({
                 });
               }
               const authUser = await accounts.supabaseAuth.me(refreshed.access_token);
-              const profile = authUser?.id ? await accounts.getById(authUser.id) : null;
+              const profile = await ensureSupabaseProfile(authUser);
               if (profile) return profile;
             }
           } catch {
@@ -1173,6 +1258,7 @@ export function createMidnightServer({
   }
 
   async function requireAdmin(req, res) {
+    if (hasAdminSession(req)) return adminOwnerProfile();
     const profile = await getAuth(req, res);
     if (!profile) {
       sendJson(res, 401, {
@@ -1199,6 +1285,19 @@ export function createMidnightServer({
       return null;
     }
   }
+
+  const isMissingTableError = (error) =>
+    /PGRST205|Could not find the table/i.test(String(error?.message || '')) ||
+    error?.status === 404;
+
+  const sendDbSetupError = (res, error) => {
+    console.error('[midnight-lane] Supabase schema problem:', error?.message);
+    sendJson(res, 503, {
+      error:
+        'Google sign-in worked, but the Midnight Lane database tables are missing. Run supabase/schema.sql once in the Supabase SQL Editor, then try again.',
+      code: 'DB_SETUP_REQUIRED',
+    });
+  };
 
   function sendGoTrueError(res, error, context) {
     const message = String(error?.message || '');
@@ -1244,6 +1343,47 @@ export function createMidnightServer({
       }
 
       /* ---------------------------- auth ----------------------------- */
+      // Google (PKCE): mint a verifier, park it in an httpOnly cookie, and
+      // bounce the browser to Supabase. The callback lands back on the app
+      // with ?code=, which POST /api/auth/session exchanges server-side.
+      if (pathname === '/api/auth/google' && method === 'GET') {
+        if (!accounts.usingSupabase) {
+          sendJson(res, 503, { error: 'Google sign-in is not configured on this server.' });
+          return;
+        }
+        const nextRaw = url.searchParams.get('next') || '/';
+        const next = nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/';
+        const proto =
+          String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() ||
+          (req.socket.encrypted ? 'https' : 'http');
+        const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+        const host = forwardedHost || req.headers.host || `localhost:${process.env.PORT || 8787}`;
+        let redirectTo = `${proto}://${host}${next}`;
+        try {
+          const requested = new URL(url.searchParams.get('return_to') || '');
+          const reqHostname = host.split(':')[0];
+          const allowedHost =
+            requested.hostname === 'localhost' ||
+            requested.hostname === '127.0.0.1' ||
+            requested.hostname === reqHostname;
+          if ((requested.protocol === 'http:' || requested.protocol === 'https:') && allowedHost) {
+            redirectTo = `${requested.origin}${next}`;
+          }
+        } catch {
+          /* keep the host-derived redirect */
+        }
+        const verifier = randomBytes(32).toString('base64url');
+        const challenge = createHash('sha256').update(verifier).digest('base64url');
+        const authorizeUrl = `${accounts.supabaseAuth.baseUrl}/auth/v1/authorize?provider=google&code_challenge=${challenge}&code_challenge_method=s256&redirect_to=${encodeURIComponent(redirectTo)}`;
+        res.setHeader(
+          'Set-Cookie',
+          `ml_oauth_verifier=${encodeURIComponent(verifier)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=600`,
+        );
+        res.writeHead(302, { Location: authorizeUrl });
+        res.end();
+        return;
+      }
+
       if (pathname === '/api/auth/config' && method === 'GET') {
         sendJson(res, 200, {
           emailEnabled: true,
@@ -1293,11 +1433,20 @@ export function createMidnightServer({
             sendJson(res, 502, { error: 'Could not create your account right now. Please try again.' });
             return;
           }
-          const profile = await accounts.createProfile({
-            id: authUserId,
-            email,
-            displayName: nameCheck.value.name,
-          });
+          let profile;
+          try {
+            profile = await accounts.createProfile({
+              id: authUserId,
+              email,
+              displayName: nameCheck.value.name,
+            });
+          } catch (error) {
+            if (isMissingTableError(error)) {
+              sendDbSetupError(res, error);
+              return;
+            }
+            throw error;
+          }
           await audit.log({
             action: 'account_created',
             targetUserId: profile.id,
@@ -1358,16 +1507,29 @@ export function createMidnightServer({
             sendJson(res, 401, { error: 'Email or password is incorrect.' });
             return;
           }
-          let profile = await accounts.getById(authUserId);
+          let profile;
+          try {
+            profile = await accounts.getById(authUserId);
+            if (!profile) {
+              const suggested =
+                data.user?.user_metadata?.full_name || data.user?.user_metadata?.name || '';
+              const nameCheck = checkDisplayNameFor(email, suggested);
+              profile = await accounts.createProfile({
+                id: authUserId,
+                email: data.user?.email || email,
+                displayName: nameCheck.ok ? nameCheck.value.name : '',
+              });
+            }
+          } catch (error) {
+            if (isMissingTableError(error)) {
+              sendDbSetupError(res, error);
+              return;
+            }
+            throw error;
+          }
           if (!profile) {
-            const suggested =
-              data.user?.user_metadata?.full_name || data.user?.user_metadata?.name || '';
-            const nameCheck = checkDisplayNameFor(email, suggested);
-            profile = await accounts.createProfile({
-              id: authUserId,
-              email: data.user?.email || email,
-              displayName: nameCheck.ok ? nameCheck.value.name : '',
-            });
+            sendJson(res, 502, { error: 'Could not finish signing you in. Please try again.' });
+            return;
           }
           if (profile.status === 'banned') {
             sendJson(res, 403, { error: 'This account has been banned and cannot sign in.' });
@@ -1409,37 +1571,79 @@ export function createMidnightServer({
         }
         const body = await readBody(req, res);
         if (!body) return;
-        const accessToken = typeof body.accessToken === 'string' ? body.accessToken : '';
-        const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : null;
-        if (!accessToken) {
-          sendJson(res, 400, { error: 'Missing sign-in token.' });
+        let accessToken = typeof body.accessToken === 'string' ? body.accessToken : '';
+        let refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : null;
+        let authUser = null;
+
+        if (typeof body.code === 'string' && body.code) {
+          // PKCE callback: exchange the one-time code with the verifier
+          // cookie planted by GET /api/auth/google.
+          const verifier = parseCookies(req).ml_oauth_verifier;
+          if (!verifier) {
+            sendJson(res, 400, { error: 'That Google sign-in expired. Please try again.' });
+            return;
+          }
+          let tokens;
+          try {
+            tokens = await accounts.supabaseAuth.exchangeCode(body.code, verifier);
+          } catch (error) {
+            console.error('[midnight-lane] PKCE exchange failed:', error.message);
+            sendJson(res, 401, { error: 'That Google sign-in could not be completed. Please try again.' });
+            return;
+          }
+          accessToken = tokens?.access_token || '';
+          refreshToken = tokens?.refresh_token || null;
+          authUser = tokens?.user || null;
+          if (!authUser && accessToken) {
+            try {
+              authUser = await accounts.supabaseAuth.me(accessToken);
+            } catch {
+              authUser = null;
+            }
+          }
+        } else if (accessToken) {
+          try {
+            authUser = await accounts.supabaseAuth.me(accessToken);
+          } catch {
+            authUser = null;
+          }
+        }
+
+        if (!accessToken || !authUser?.id) {
+          sendJson(res, 401, { error: 'That sign-in has expired. Please sign in again.' });
           return;
         }
-        let authUser;
+        let profile;
         try {
-          authUser = await accounts.supabaseAuth.me(accessToken);
-        } catch {
-          sendJson(res, 401, { error: 'That sign-in has expired. Please sign in again.' });
+          profile = await accounts.getById(authUser.id);
+          if (!profile) {
+            const suggested = authUser.user_metadata?.full_name || authUser.user_metadata?.name || '';
+            const nameCheck = checkDisplayNameFor(authUser.email || '', suggested);
+            profile = await accounts.createProfile({
+              id: authUser.id,
+              email: authUser.email || '',
+              displayName: nameCheck.ok ? nameCheck.value.name : '',
+            });
+            await audit.log({
+              action: 'account_created',
+              targetUserId: profile.id,
+              details: { provider: 'google' },
+            });
+          }
+        } catch (error) {
+          if (isMissingTableError(error)) {
+            sendDbSetupError(res, error);
+            return;
+          }
+          console.error('[midnight-lane] Google profile setup failed:', error.message);
+          sendJson(res, 502, {
+            error: 'Google sign-in worked, but your Midnight Lane profile could not be created. Please try again.',
+          });
           return;
         }
-        if (!authUser?.id) {
-          sendJson(res, 401, { error: 'That sign-in has expired. Please sign in again.' });
-          return;
-        }
-        let profile = await accounts.getById(authUser.id);
         if (!profile) {
-          const suggested = authUser.user_metadata?.full_name || authUser.user_metadata?.name || '';
-          const nameCheck = checkDisplayNameFor(authUser.email || '', suggested);
-          profile = await accounts.createProfile({
-            id: authUser.id,
-            email: authUser.email || '',
-            displayName: nameCheck.ok ? nameCheck.value.name : '',
-          });
-          await audit.log({
-            action: 'account_created',
-            targetUserId: profile.id,
-            details: { provider: 'google' },
-          });
+          sendJson(res, 502, { error: 'Could not finish signing you in. Please try again.' });
+          return;
         }
         if (profile.status === 'banned') {
           sendJson(res, 403, { error: 'This account has been banned and cannot sign in.' });
@@ -1494,7 +1698,70 @@ export function createMidnightServer({
       }
 
       /* --------------------------- admin ----------------------------- */
+      if (pathname === '/api/admin/login' && method === 'POST') {
+        const expected = process.env.ADMIN_PASSWORD || '';
+        if (!expected) {
+          sendJson(res, 503, {
+            error: 'Owner password login is not configured on the server (set ADMIN_PASSWORD in .env).',
+          });
+          return;
+        }
+        if (rateLimit && !allowAdminLogin(clientKey(req)).allowed) {
+          sendJson(res, 429, { error: 'Too many attempts. Please wait a little and try again.' });
+          return;
+        }
+        const body = await readBody(req, res);
+        if (!body) return;
+        const supplied = typeof body.password === 'string' ? body.password : '';
+        const givenDigest = createHash('sha256').update(supplied).digest();
+        const expectedDigest = createHash('sha256').update(expected).digest();
+        if (!timingSafeEqual(givenDigest, expectedDigest)) {
+          sendJson(res, 401, { error: 'Incorrect owner password.' });
+          return;
+        }
+        const attrs = cookieAttrs(req).replace(
+          `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+          `Max-Age=${ADMIN_SESSION_SECONDS}`,
+        );
+        res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=${encodeURIComponent(createAdminToken())}; ${attrs}`);
+        await audit.log({
+          action: 'admin_password_login',
+          adminId: 'owner',
+          adminEmail: adminOwnerProfile().email,
+          details: { method: 'password' },
+        });
+        sendJson(res, 200, { isAdmin: true, authMethod: 'password', user: serializeProfile(adminOwnerProfile()) });
+        return;
+      }
+
+      if (pathname === '/api/admin/logout' && method === 'POST') {
+        clearAdminCookie(res, req);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // Sliding renewal: called by the open dashboard every few minutes so
+      // an actively-used panel stays in, while leaving it (or going idle)
+      // lets the 30-minute session lapse.
+      if (pathname === '/api/admin/refresh' && method === 'POST') {
+        if (!hasAdminSession(req)) {
+          sendJson(res, 401, { error: 'Admin session expired.', code: 'AUTH_REQUIRED' });
+          return;
+        }
+        const attrs = cookieAttrs(req).replace(
+          `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+          `Max-Age=${ADMIN_SESSION_SECONDS}`,
+        );
+        res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=${encodeURIComponent(createAdminToken())}; ${attrs}`);
+        sendJson(res, 200, { isAdmin: true, authMethod: 'password' });
+        return;
+      }
+
       if (pathname === '/api/admin/me' && method === 'GET') {
+        if (hasAdminSession(req)) {
+          sendJson(res, 200, { isAdmin: true, authMethod: 'password', user: serializeProfile(adminOwnerProfile()) });
+          return;
+        }
         const profile = await getAuth(req, res);
         if (!profile) {
           sendJson(res, 401, { error: 'Not signed in.', code: 'AUTH_REQUIRED', isAdmin: false });
@@ -1508,7 +1775,7 @@ export function createMidnightServer({
           });
           return;
         }
-        sendJson(res, 200, { isAdmin: true, user: serializeProfile(profile) });
+        sendJson(res, 200, { isAdmin: true, authMethod: 'account', user: serializeProfile(profile) });
         return;
       }
 

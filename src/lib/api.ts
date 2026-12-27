@@ -329,8 +329,11 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
 export async function fetchMe(): Promise<MeResponse | null> {
   try {
     return normalizeMe(await requestJson<unknown>('/auth/me'));
-  } catch {
-    return null;
+  } catch (error) {
+    // 401 simply means signed out. Anything else (network, 5xx) is a
+    // transient failure callers may ride through without signing you out.
+    if (error instanceof WallApiError && error.status === 401) return null;
+    throw error;
   }
 }
 
@@ -373,6 +376,15 @@ export async function exchangeGoogleSession(
     await requestJson<unknown>('/auth/session', {
       method: 'POST',
       body: JSON.stringify({ accessToken, refreshToken }),
+    }),
+  );
+}
+
+export async function exchangeGoogleCode(code: string): Promise<MeResponse> {
+  return normalizeMe(
+    await requestJson<unknown>('/auth/session', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
     }),
   );
 }

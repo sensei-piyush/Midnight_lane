@@ -114,11 +114,17 @@ and cheered IDs are kept under `midnight-lane:mine:v1` and `midnight-lane:cheere
   own, and cheering all require an account (`GET/POST /api/resolutions` and cheer return
   `401` signed-out). Visitors see a "lit for members" wall and a sign-in prompt on the form.
 - **Providers:** email/password always works. **Google** appears automatically when Supabase
-  is configured — the browser returns from Google with tokens that are exchanged server-side
-  for an httpOnly session cookie. Without Supabase keys the server falls back to built-in
-  local accounts (scrypt-hashed passwords + hashed session tokens in `data/users.json`), so
-  the full system works on a single machine today and moves to Supabase Auth + Postgres by
-  setting `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`.
+  is configured. Sign-in uses server-side **PKCE**: the browser starts at
+  `GET /api/auth/google` (verifier parked in an httpOnly cookie), Google returns to the app
+  with `?code=`, and the server exchanges it for a session cookie. Legacy hash-token returns
+  are also accepted. **Supabase dashboard must allowlist the redirect origins** under
+  Authentication → URL Configuration, e.g. `http://localhost:5173/**` (dev) and
+  `http://localhost:8787/**` (built server) — without that, Supabase falls back to the Site
+  URL and the code never reaches the app. Without Supabase keys the server falls back to
+  built-in local accounts (scrypt-hashed passwords + hashed session tokens in
+  `data/users.json`), so the full system works on a single machine today and moves to
+  Supabase Auth + Postgres by setting `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+  `SUPABASE_SERVICE_ROLE_KEY` (and running `supabase/schema.sql`).
 - **Identity:** the email is private (never shown to visitors); the public **display name**
   is chosen by the user (not forced from their Google profile) and validated **on the
   server** — profanity, sexual/hate content, threats, spam, symbol spam, and impersonating
@@ -131,7 +137,12 @@ and cheered IDs are kept under `midnight-lane:mine:v1` and `midnight-lane:cheere
 - **Admin Panel at `/admin`** (public footer link; "Owner Access Only — reserved for
   Piyush"). Only accounts whose email/ID is in the server-side `ADMIN_EMAILS` /
   `ADMIN_USER_IDS` allowlist get in — checked on every admin API call, never from the
-  browser. Dashboard: overview stats, user management (search by email/name/ID, warn,
+  browser. The gate also accepts the server-side `ADMIN_PASSWORD` (rate-limited,
+  exchanged for a signed httpOnly session cookie). That password session lasts
+  30 minutes, slides only while the panel stays open, and every fresh visit
+  to `/admin` starts at the gate — neither a remembered account session nor
+  the password cookie auto-enters; entry always happens in that page load.
+  Dashboard: overview stats, user management (search by email/name/ID, warn,
   restrict, ban/unban, rename, moderation history), resolution management (search, correct,
   remove, approve/reject, lock), moderation queues, full activity/audit log, and settings
   (submissions on/off, moderation mode, filter toggle). Banned accounts cannot sign in;

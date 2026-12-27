@@ -1,4 +1,4 @@
-import { IconArrowUpRight, IconStarFour } from './Icons';
+import { IconArrowUpRight, IconShield, IconStarFour } from './Icons';
 import type { AuthUser } from '../lib/types';
 
 interface SiteHeaderProps {
@@ -37,6 +37,12 @@ export default function SiteHeader({
       </nav>
 
       <div className="site-header__actions">
+        <a className="admin-header-btn" href="/admin" aria-label="Admin Panel — owner access only">
+          <span className="admin-pulse-dot" aria-hidden="true" />
+          <IconShield width={15} height={15} aria-hidden="true" />
+          <span className="admin-header-btn__label">Admin Panel</span>
+        </a>
+
         <button
           type="button"
           className={`sound-toggle ${soundOn ? 'is-on' : ''}`}

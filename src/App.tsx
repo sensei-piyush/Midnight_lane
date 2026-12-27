@@ -7,7 +7,7 @@ import ResolutionWall from './components/ResolutionWall';
 import SectionRail, { type SectionId } from './components/SectionRail';
 import SiteFooter from './components/SiteFooter';
 import SiteHeader from './components/SiteHeader';
-import { IconStarFour } from './components/Icons';
+import { IconShield, IconStarFour } from './components/Icons';
 import { useAmbientSound } from './hooks/useAmbientSound';
 import { useAuth } from './hooks/useAuth';
 import { useWall } from './hooks/useWall';
@@ -75,11 +75,19 @@ export default function App() {
     }
   }, [auth.needsDisplayName, auth.user]);
 
+  useEffect(() => {
+    if (auth.authError) {
+      notify(auth.authError);
+      auth.clearAuthError();
+    }
+  }, [auth.authError, auth.clearAuthError, notify]);
+
   const handleAuthDone = useCallback(async () => {
     notify('Welcome to the lane ✦');
-    await auth.refreshMe();
+    // The sign-in response already told us who this is — no redundant
+    // /me round-trip that could transiently clear the session.
     void refresh();
-  }, [auth, notify, refresh]);
+  }, [notify, refresh]);
 
   const handleSignOut = useCallback(async () => {
     await auth.signOut();
@@ -221,6 +229,13 @@ export default function App() {
       </main>
 
       <SiteFooter year={year} />
+
+      <a className="admin-fab" href="/admin" aria-label="Admin Panel — owner access only">
+        <span className="admin-fab__dot" aria-hidden="true" />
+        <IconShield width={16} height={16} aria-hidden="true" />
+        <span>Admin Panel</span>
+        <span className="admin-fab__sub">Owner only</span>
+      </a>
 
       <AuthModal
         open={authOpen}
