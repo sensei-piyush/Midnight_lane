@@ -342,6 +342,53 @@ export class ResolutionStore {
     return this.items.find((entry) => entry.id === id) ?? null;
   }
 
+  /** Reload the cache from Supabase (serverless instances can go stale). */
+  async refreshFromSupabase() {
+    if (!this.supabase) return;
+    try {
+      this.items = await this.supabase.list();
+    } catch (error) {
+      console.error('[midnight-lane] Resolution cache refresh failed:', error.message);
+    }
+  }
+
+  /**
+   * Cache lookup with serverless healing: a fresh Vercel instance may not
+   * have loaded this row yet (or its startup load failed), so on a miss we
+   * refresh once, then fall back to a direct single-row database lookup.
+   */
+  async findByIdLive(id) {
+    const cached = this.findById(id);
+    if (cached || !this.supabase) return cached;
+    await this.refreshFromSupabase();
+    const refreshed = this.findById(id);
+    if (refreshed) return refreshed;
+    try {
+      const rows = await this.supabase.select(
+        'resolutions',
+        `?id=eq.${encodeURIComponent(id)}&select=id,name,celebration,text,cheers,created_at,user_id,status,locked&limit=1`,
+      );
+      const row = rows?.[0];
+      if (!row) return null;
+      const item = {
+        id: row.id,
+        name: row.name,
+        celebration: row.celebration,
+        text: row.text,
+        cheers: Number.isFinite(row.cheers) ? row.cheers : 0,
+        createdAt: row.created_at,
+        userId: row.user_id ?? null,
+        status: row.status ?? 'published',
+        locked: row.locked ?? true,
+      };
+      this.items.unshift(item);
+      return item;
+    } catch (error) {
+      console.error('[midnight-lane] Direct resolution lookup failed:', error.message);
+      return null;
+    }
+  }
+
   /** The one active (pending or published) resolution for an account. */
   findByUserId(userId) {
     if (!userId) return null;
@@ -1920,6 +1967,7 @@ export function createMidnightServer({
         const admin = await requireAdmin(req, res);
         if (!admin) return;
         await store.ready;
+        await store.refreshFromSupabase();
         const users = await accounts.listAll();
         const byId = new Map(users.map((user) => [user.id, user]));
         sendJson(
@@ -1949,8 +1997,12 @@ export function createMidnightServer({
           return;
         }
         await store.ready;
-        const target = store.findById(targetId);
+        const target = await store.findByIdLive(targetId);
         if (!target) {
+          console.warn('[midnight-lane] Admin resolution lookup missed', {
+            id: targetId,
+            cached: store.items.length,
+          });
           sendJson(res, 404, { error: 'That promise could not be found.' });
           return;
         }
@@ -2077,6 +2129,9 @@ export function createMidnightServer({
         const profile = await requireAuth(req, res);
         if (!profile) return;
         await store.ready;
+        // Serverless instances cache at cold start and can go stale —
+        // always read the wall fresh from the database in Supabase mode.
+        await store.refreshFromSupabase();
         sendJson(res, 200, store.summary());
         return;
       }

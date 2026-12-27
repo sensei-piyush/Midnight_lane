@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   adminLogout,
   adminPasswordLogin,
@@ -61,6 +61,17 @@ function fmtDate(value: string | null | undefined): string {
 // user session nor the password cookie auto-enters the dashboard — the
 // owner password (or owner email sign-in) must be entered in this load.
 
+type ConfirmRequest = {
+  title: string;
+  message?: string;
+  confirmLabel: string;
+  danger?: boolean;
+  inputLabel?: string;
+  defaultValue?: string;
+};
+
+type ConfirmResult = { value: string; reason: string };
+
 function statusPill(status: string | null | undefined) {
   const key = status ?? 'published';
   return <span className={`admin-pill admin-pill--${key}`}>{key}</span>;
@@ -90,6 +101,36 @@ export default function AdminApp() {
   const [editDraft, setEditDraft] = useState({ name: '', text: '', celebration: 'cozy' });
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
+  const [confirmValue, setConfirmValue] = useState('');
+  const [confirmReason, setConfirmReason] = useState('');
+  const confirmResolveRef = useRef<((result: ConfirmResult | null) => void) | null>(null);
+
+  const askConfirm = useCallback(
+    (req: ConfirmRequest) =>
+      new Promise<ConfirmResult | null>((resolve) => {
+        confirmResolveRef.current = resolve;
+        setConfirmValue(req.defaultValue ?? '');
+        setConfirmReason('');
+        setConfirmReq(req);
+      }),
+    [],
+  );
+
+  const closeConfirm = useCallback((result: ConfirmResult | null) => {
+    confirmResolveRef.current?.(result);
+    confirmResolveRef.current = null;
+    setConfirmReq(null);
+  }, []);
+
+  useEffect(() => {
+    if (!confirmReq) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeConfirm(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmReq, closeConfirm]);
 
   const loadAll = useCallback(async () => {
     const [nextOverview, nextUsers, nextResolutions, nextAudit, nextSettings] = await Promise.all([
@@ -259,35 +300,51 @@ export default function AdminApp() {
     }
   };
 
-  const askReason = (title: string): string | null => {
-    if (!window.confirm(title)) return null;
-    return window.prompt('Reason (saved to the audit log):', '') ?? '';
-  };
-
   /* ------------------------------ actions ------------------------------ */
 
   const warnUser = (user: AdminUser) =>
     withAction(async () => {
-      const reason = askReason(`Warn ${user.displayName || user.email}?`);
-      if (reason === null) throw new Error('cancelled');
-      await patchAdminUser(user.id, { action: 'warn', reason });
+      const answer = await askConfirm({
+        title: `Warn ${user.displayName || user.email}?`,
+        message: 'They keep their account; this warning is recorded on their profile and in the activity log.',
+        confirmLabel: 'Warn account',
+      });
+      if (!answer) throw new Error('cancelled');
+      await patchAdminUser(user.id, { action: 'warn', reason: answer.reason });
     }, 'Warning issued.');
 
   const setUserStatus = (user: AdminUser, status: 'active' | 'restricted' | 'banned') =>
     withAction(async () => {
       const verb = status === 'banned' ? 'Ban' : status === 'restricted' ? 'Restrict' : 'Activate';
-      const reason = askReason(`${verb} ${user.displayName || user.email}?`);
-      if (reason === null) throw new Error('cancelled');
-      await patchAdminUser(user.id, { status, reason });
+      const answer = await askConfirm({
+        title: `${verb} ${user.displayName || user.email}?`,
+        message:
+          status === 'banned'
+            ? 'They will not be able to sign in until you unban them.'
+            : status === 'restricted'
+              ? 'They can sign in and read, but cannot post or cheer.'
+              : 'Their account returns to full standing.',
+        confirmLabel: `${verb} account`,
+        danger: status === 'banned',
+      });
+      if (!answer) throw new Error('cancelled');
+      await patchAdminUser(user.id, { status, reason: answer.reason });
     }, 'Account updated.');
 
   const renameUser = (user: AdminUser) =>
     withAction(async () => {
-      const name = window.prompt('New public display name:', user.displayName);
-      if (name === null) throw new Error('cancelled');
+      const answer = await askConfirm({
+        title: 'Change public name',
+        message: `Current: ${user.displayName || '(none)'} — ${user.email}`,
+        confirmLabel: 'Save name',
+        inputLabel: 'New public display name',
+        defaultValue: user.displayName,
+      });
+      if (!answer) throw new Error('cancelled');
+      if (!answer.value.trim()) throw new WallApiError('Please enter a name.', 422);
       await patchAdminUser(user.id, {
-        displayName: name,
-        reason: window.prompt('Reason (saved to the audit log):', '') ?? '',
+        displayName: answer.value.trim(),
+        reason: answer.reason,
       });
     }, 'Display name updated.');
 
@@ -298,16 +355,26 @@ export default function AdminApp() {
         pending: 'Send back to pending',
         rejected: 'Reject',
       };
-      const reason = askReason(`${labels[status] ?? 'Update'} “${resolution.text.slice(0, 60)}…”?`);
-      if (reason === null) throw new Error('cancelled');
-      await patchAdminResolution(resolution.id, { status, reason });
+      const answer = await askConfirm({
+        title: `${labels[status] ?? 'Update'} this resolution?`,
+        message: `“${resolution.text.slice(0, 80)}” — ${resolution.name}`,
+        confirmLabel: labels[status] ?? 'Update',
+        danger: status === 'rejected',
+      });
+      if (!answer) throw new Error('cancelled');
+      await patchAdminResolution(resolution.id, { status, reason: answer.reason });
     }, 'Resolution updated.');
 
   const removeResolution = (resolution: AdminResolution) =>
     withAction(async () => {
-      const reason = askReason(`Remove “${resolution.text.slice(0, 60)}…” from the wall? The original is preserved in the audit log.`);
-      if (reason === null) throw new Error('cancelled');
-      await removeAdminResolution(resolution.id, reason);
+      const answer = await askConfirm({
+        title: 'Remove this resolution?',
+        message: `“${resolution.text.slice(0, 80)}” comes off the wall. The original is preserved in the audit log.`,
+        confirmLabel: 'Remove resolution',
+        danger: true,
+      });
+      if (!answer) throw new Error('cancelled');
+      await removeAdminResolution(resolution.id, answer.reason);
     }, 'Resolution removed.');
 
   const toggleLock = (resolution: AdminResolution) =>
@@ -317,11 +384,17 @@ export default function AdminApp() {
 
   const saveEdit = (resolution: AdminResolution) =>
     withAction(async () => {
+      const answer = await askConfirm({
+        title: 'Save correction?',
+        message: 'This updates the public resolution. The original wording stays preserved in the audit log.',
+        confirmLabel: 'Save correction',
+      });
+      if (!answer) throw new Error('cancelled');
       await patchAdminResolution(resolution.id, {
         name: editDraft.name,
         text: editDraft.text,
         celebration: editDraft.celebration,
-        reason: window.prompt('Reason (saved to the audit log):', '') ?? '',
+        reason: answer.reason,
       });
       setEditingId(null);
     }, 'Resolution corrected.');
@@ -501,6 +574,73 @@ export default function AdminApp() {
       {actionError && (
         <div className="promise-form__alert admin-notice" role="alert">
           <span>{actionError}</span>
+        </div>
+      )}
+
+      {confirmReq && (
+        <div
+          className="admin-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-confirm-title"
+          onClick={() => closeConfirm(null)}
+        >
+          <div className="admin-modal-panel" onClick={(event) => event.stopPropagation()}>
+            <h2 id="admin-confirm-title">{confirmReq.title}</h2>
+            {confirmReq.message && <p className="admin-modal-message">{confirmReq.message}</p>}
+
+            {confirmReq.inputLabel && (
+              <div className="field">
+                <div className="field__head">
+                  <label htmlFor="admin-confirm-value">{confirmReq.inputLabel}</label>
+                </div>
+                <input
+                  id="admin-confirm-value"
+                  type="text"
+                  className="text-input"
+                  value={confirmValue}
+                  autoFocus
+                  maxLength={28}
+                  onChange={(event) => setConfirmValue(event.target.value)}
+                />
+              </div>
+            )}
+
+            <div className="field">
+              <div className="field__head">
+                <label htmlFor="admin-confirm-reason">Reason</label>
+                <span className="field__hint">Saved to the audit log · optional</span>
+              </div>
+              <textarea
+                id="admin-confirm-reason"
+                className="text-input"
+                rows={2}
+                value={confirmReason}
+                autoFocus={!confirmReq.inputLabel}
+                onChange={(event) => setConfirmReason(event.target.value)}
+                placeholder="Why is this change being made?"
+              />
+            </div>
+
+            <div className="admin-modal-actions">
+              <button
+                type="button"
+                className="btn btn--glass"
+                onClick={() => closeConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={confirmReq.danger ? 'btn btn--outline admin-danger' : 'btn btn--gold'}
+                onClick={() =>
+                  closeConfirm({ value: confirmValue, reason: confirmReason.trim() })
+                }
+              >
+                {confirmReq.confirmLabel}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

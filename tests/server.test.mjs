@@ -662,6 +662,130 @@ test('admin: owner password login grants dashboard access, wrong password does n
   }
 });
 
+test('admin: patching a resolution heals a cold instance cache via DB lookup', async () => {
+  const dir = makeTempDir();
+  const previous = process.env.ADMIN_PASSWORD;
+  process.env.ADMIN_PASSWORD = 'test-admin-pass-9';
+  const rows = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Cold Cache',
+      celebration: 'cozy',
+      text: 'Original text from another instance.',
+      cheers: 3,
+      created_at: '2026-12-24T00:00:00.000Z',
+      user_id: 'user-1',
+      status: 'published',
+      locked: true,
+    },
+  ];
+  const fakeSupabase = {
+    async list() {
+      return [];
+    },
+    async select(table, query = '') {
+      if (table !== 'resolutions') return [];
+      const match = String(query).match(/id=eq\.([^&]+)/);
+      const id = match ? decodeURIComponent(match[1]) : null;
+      return rows.filter((row) => !id || row.id === id).map((row) => ({ ...row }));
+    },
+    async insert() {},
+    async insertRow() {},
+    async patchRow(_table, matchQuery, patch) {
+      const match = String(matchQuery).match(/eq\.([^&]+)/);
+      const id = match ? decodeURIComponent(match[1]) : null;
+      const row = rows.find((entry) => entry.id === id);
+      if (row) Object.assign(row, patch);
+    },
+    async upsertRow() {},
+    async setCheers() {},
+  };
+  try {
+    await withServer(
+      { dataFile: join(dir, 'resolutions.json'), rateLimit: false, supabase: fakeSupabase },
+      async ({ base }) => {
+        const login = await fetch(`${base}/api/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: 'test-admin-pass-9' }),
+        });
+        assert.equal(login.status, 200);
+        const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+
+        const patched = await fetch(
+          `${base}/api/admin/resolutions/11111111-1111-4111-8111-111111111111`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Cookie: cookie },
+            body: JSON.stringify({ text: 'Corrected from a cold instance.', reason: 'cache heal test' }),
+          },
+        );
+        assert.equal(patched.status, 200, 'cold instance should heal via DB lookup, not 404');
+        const body = await patched.json();
+        assert.equal(body.resolution.text, 'Corrected from a cold instance.');
+        assert.equal(rows[0].text, 'Corrected from a cold instance.');
+      },
+    );
+  } finally {
+    if (previous === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('wall reads heal stale instance caches (fresh DB read per GET)', async () => {
+  const dir = makeTempDir();
+  const dbRows = [];
+  const fakeSupabase = {
+    async list() {
+      return dbRows.map((row) => ({ ...row }));
+    },
+    async select() {
+      return [];
+    },
+    async insert(item) {
+      dbRows.push({ ...item });
+    },
+    async insertRow() {},
+    async patchRow() {},
+    async upsertRow() {},
+    async setCheers() {},
+  };
+  try {
+    await withServer(
+      { dataFile: join(dir, 'resolutions.json'), rateLimit: false, supabase: fakeSupabase },
+      async ({ base }) => {
+        const cookie = await signupAndCookie(base, { email: 'fresh@test.local' });
+        const before = await (
+          await fetch(`${base}/api/resolutions`, { headers: { Cookie: cookie } })
+        ).json();
+        assert.equal(before.total, 0);
+
+        // Another warm instance inserts straight into the shared database.
+        dbRows.push({
+          id: '22222222-2222-4222-8222-222222222222',
+          name: 'Other Instance',
+          celebration: 'cozy',
+          text: 'Inserted elsewhere, visible here now.',
+          cheers: 0,
+          createdAt: '2026-12-27T00:00:00.000Z',
+          userId: 'someone-else',
+          status: 'published',
+          locked: true,
+        });
+
+        const after = await (
+          await fetch(`${base}/api/resolutions`, { headers: { Cookie: cookie } })
+        ).json();
+        assert.equal(after.total, 1, 'stale instance must re-read the database on GET');
+        assert.equal(after.resolutions[0].name, 'Other Instance');
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /* ------------------------------------------------------------------ */
 /*  Static hosting                                                     */
 /* ------------------------------------------------------------------ */

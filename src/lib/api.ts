@@ -95,6 +95,20 @@ function shouldFallback(error: unknown): boolean {
   return FALLBACK_STATUSES.has(error.status);
 }
 
+/**
+ * Mutations only fall back to device-local saving when the API is truly
+ * unreachable (network error / no API at all). A server-side 502 means the
+ * save FAILED — quietly keeping it on one device makes promises vanish
+ * for everyone else, so those surface as errors instead.
+ */
+function shouldFallbackMutation(error: unknown): boolean {
+  if (!(error instanceof WallApiError)) return true;
+  if (error.status === 502 && error.message === 'The wall sent back an unexpected answer.') {
+    return true; // static preview answering with the app shell, not an API
+  }
+  return error.status === 0 || error.status === 404;
+}
+
 export async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -242,7 +256,7 @@ export async function createResolution(input: ResolutionInput): Promise<CreatedR
     }
     return { resolution: normalizeResolution(raw.resolution), storage: 'shared' };
   } catch (error) {
-    if (shouldFallback(error)) {
+    if (shouldFallbackMutation(error)) {
       return { resolution: addLocalResolution(validation.value), storage: 'local' };
     }
     throw error instanceof WallApiError
@@ -262,7 +276,7 @@ export async function cheerResolution(id: string): Promise<CreatedResolution> {
     }
     return { resolution: normalizeResolution(raw.resolution), storage: 'shared' };
   } catch (error) {
-    if (shouldFallback(error)) {
+    if (shouldFallbackMutation(error)) {
       return { resolution: cheerLocalResolution(id), storage: 'local' };
     }
     throw error instanceof WallApiError
