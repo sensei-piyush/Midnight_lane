@@ -42,6 +42,64 @@
   white-space: nowrap;
 }
 
+.header-user__chip--button {
+  cursor: pointer;
+  font: inherit;
+}
+
+.header-user {
+  position: relative;
+}
+
+.header-user__pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 120;
+  display: none;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 200px;
+  padding: 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -10%, rgba(255, 196, 112, 0.12), transparent 60%),
+    linear-gradient(180deg, rgba(16, 32, 56, 0.97), rgba(7, 17, 34, 0.98));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.header-user[data-open] .header-user__pop {
+  display: flex;
+}
+
+.header-user__pop-email {
+  padding: 0 0.2rem;
+  font-size: 0.78rem;
+  color: var(--snow-mute);
+  overflow-wrap: anywhere;
+}
+
+.header-user__pop-signout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid rgba(255, 155, 155, 0.4);
+  border-radius: 10px;
+  background: rgba(255, 155, 155, 0.08);
+  color: var(--rose);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.header-user__pop-signout:hover {
+  background: rgba(255, 155, 155, 0.16);
+}
+
 .auth-overlay {
   position: fixed;
   inset: 0;
@@ -433,5 +491,19 @@
 
   .auth-panel {
     padding: 1.6rem 1.3rem 1.4rem;
+  }
+}
+
+/* Phones get a calm header: admin pill, sound toggle and the floating
+   Admin FAB are desktop-only — the drawer keeps its Admin entry.
+   Kept last in this file so it always wins over the base .admin-fab rules. */
+@media (max-width: 920px) {
+  .site-header .admin-header-btn,
+  .site-header .sound-toggle {
+    display: none !important;
+  }
+
+  .admin-fab {
+    display: none !important;
   }
 }

@@ -15,9 +15,11 @@ import type {
 const API_BASE = '/api';
 // v2: the v1 cache held demo promises, which are no longer shipped.
 const LOCAL_WALL_KEY = 'midnight-lane:wall:v2';
-const REQUEST_TIMEOUT_MS = 8000;
-
-const FALLBACK_STATUSES = new Set([0, 404, 405, 501, 502, 503]);
+// Generous budget: cold serverless functions plus mobile networks
+// routinely take 5-15s for the first hit. The old 8s cap aborted those
+// into an empty-looking wall on phones while desktop (warm, fast pipe)
+// sailed through.
+const REQUEST_TIMEOUT_MS = 30000;
 
 export class WallApiError extends Error {
   status: number;
@@ -88,11 +90,6 @@ function sortNewestFirst(resolutions: Resolution[]): Resolution[] {
   return [...resolutions].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
-}
-
-function shouldFallback(error: unknown): boolean {
-  if (!(error instanceof WallApiError)) return true;
-  return FALLBACK_STATUSES.has(error.status);
 }
 
 /**
@@ -229,15 +226,44 @@ function cheerLocalResolution(id: string): Resolution {
 /* ------------------------------------------------------------------ */
 
 export async function loadWall(): Promise<WallSummary> {
-  try {
-    const raw = await requestJson<unknown>('/resolutions');
-    return normalizeSummary(raw, 'shared');
-  } catch (error) {
-    if (shouldFallback(error)) return localSummary();
+  let raw: unknown;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      raw = await requestJson<unknown>('/resolutions');
+      lastError = null;
+      break;
+    } catch (error) {
+      lastError = error;
+      if (error instanceof WallApiError && error.status === 401) throw error;
+      const retryable =
+        error instanceof WallApiError &&
+        (error.status === 0 || error.status === 502 || error.status === 503);
+      if (!retryable) break;
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 700 * (attempt + 1)));
+    }
+  }
+  if (lastError) {
+    const error = lastError;
+    // Never masquerade a failed shared-wall load as an empty wall: that
+    // made phones silently render a device-local empty cache while
+    // desktop showed the real wall. Fall back locally ONLY when the API
+    // is genuinely absent (network unreachable / static host without
+    // /api). Other failures surface as visible errors with a retry.
+    if (error instanceof WallApiError && error.status === 401) {
+      throw error;
+    }
+    if (
+      error instanceof WallApiError &&
+      (error.status === 0 || error.status === 404 || error.status === 405)
+    ) {
+      return localSummary();
+    }
     throw error instanceof WallApiError
       ? error
       : new WallApiError('The wall is unavailable right now. Please try again.', 0);
   }
+  return normalizeSummary(raw, 'shared');
 }
 
 export async function createResolution(input: ResolutionInput): Promise<CreatedResolution> {
