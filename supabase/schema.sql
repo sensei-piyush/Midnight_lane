@@ -93,6 +93,16 @@ alter table public.resolutions enable row level security;
 alter table public.audit_logs enable row level security;
 alter table public.site_settings enable row level security;
 
+-- Analytics beacons (arrival/signin/submit/cheer/midnight), server-mediated.
+create table if not exists public.analytics_events (
+  id uuid primary key default gen_random_uuid(),
+  event text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists analytics_events_created_at_idx
+  on public.analytics_events (created_at desc);
+alter table public.analytics_events enable row level security;
+
 -- Resolutions: the public may read published rows (the server mediates all
 -- writes with the service-role key, which bypasses these policies).
 drop policy if exists "Anyone can read published promises" on public.resolutions;
@@ -100,6 +110,6 @@ create policy "Anyone can read published promises"
   on public.resolutions for select
   using (status = 'published');
 
--- profiles / audit_logs / site_settings: intentionally no anon policies.
+-- profiles / audit_logs / site_settings / analytics_events: intentionally no anon policies.
 -- Only the service role (used exclusively by the Node server) can touch them,
 -- so private emails and moderation history are never publicly exposed.

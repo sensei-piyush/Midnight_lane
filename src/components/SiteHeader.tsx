@@ -6,6 +6,7 @@ interface SiteHeaderProps {
   soundOn: boolean;
   onToggleSound: () => void;
   authUser: AuthUser | null;
+  onOpenMenu: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
 }
@@ -15,11 +16,24 @@ export default function SiteHeader({
   soundOn,
   onToggleSound,
   authUser,
+  onOpenMenu,
   onSignIn,
   onSignOut,
 }: SiteHeaderProps) {
   return (
     <header className="site-header">
+      <button
+        type="button"
+        className="nav-burger"
+        aria-label="Open menu"
+        aria-haspopup="dialog"
+        onClick={onOpenMenu}
+      >
+        <span aria-hidden="true" />
+        <span aria-hidden="true" />
+        <span aria-hidden="true" />
+      </button>
+
       <a className="brand" href="#journey" aria-label="Midnight Lane — back to the lane">
         <span className="brand__mark" aria-hidden="true">
           <IconStarFour width={17} height={17} />
@@ -34,6 +48,7 @@ export default function SiteHeader({
         <a href="#journey">The lane</a>
         <a href="#promise">Leave a promise</a>
         <a href="#wall">The wall</a>
+        <a href="#about">About</a>
       </nav>
 
       <div className="site-header__actions">

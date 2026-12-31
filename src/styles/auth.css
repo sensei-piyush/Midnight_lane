@@ -338,8 +338,8 @@
 
 .admin-fab {
   position: fixed;
-  right: 18px;
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  left: 18px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   z-index: 90;
   display: inline-flex;
   align-items: center;
@@ -397,8 +397,8 @@
   }
 
   .admin-fab {
-    right: 12px;
-    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     padding: 0.6rem 0.85rem 0.6rem 0.7rem;
     font-size: 0.8rem;
   }

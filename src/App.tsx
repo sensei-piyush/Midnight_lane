@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AuthModal, { type AuthModalStep } from './components/AuthModal';
+import AboutSection from './components/AboutSection';
+import SideNav from './components/SideNav';
 import IntroCurtain from './components/IntroCurtain';
 import Journey from './components/Journey';
 import PromiseSection from './components/PromiseSection';
@@ -62,6 +64,7 @@ export default function App() {
   /* ---------------------------- auth modal ------------------------- */
   const [authOpen, setAuthOpen] = useState(false);
   const [authStep, setAuthStep] = useState<AuthModalStep>('auth');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const openSignIn = useCallback(() => {
     setAuthStep(auth.needsDisplayName ? 'name' : 'auth');
@@ -203,6 +206,17 @@ export default function App() {
         soundOn={soundOn}
         onToggleSound={toggleSound}
         authUser={auth.user}
+        onOpenMenu={() => setMenuOpen(true)}
+        onSignIn={openSignIn}
+        onSignOut={() => void handleSignOut()}
+      />
+      <SideNav
+        open={menuOpen}
+        year={year}
+        soundOn={soundOn}
+        authUser={auth.user}
+        onClose={() => setMenuOpen(false)}
+        onToggleSound={toggleSound}
         onSignIn={openSignIn}
         onSignOut={() => void handleSignOut()}
       />
@@ -240,6 +254,8 @@ export default function App() {
           requiresAuth={!auth.loading && !auth.user}
           authLoading={auth.loading}
         />
+
+        <AboutSection year={year} />
       </main>
 
       <SiteFooter year={year} />

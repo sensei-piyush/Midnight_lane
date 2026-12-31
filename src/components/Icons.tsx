@@ -143,6 +143,75 @@ export function IconShield(props: IconProps) {
   );
 }
 
+export function IconShare(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="m8.6 10.7 6.8-4.3M8.6 13.3l6.8 4.3" />
+    </svg>
+  );
+}
+
+export function IconRoute(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4.5 19.5c4.5 0 4.5-4.5 8-4.5h3" />
+      <path d="M15.5 19.5h3A2.5 2.5 0 0 0 21 17v-1.5h-5.5" />
+      <circle cx="4.5" cy="19.5" r="2" />
+      <path d="M12 3.8 10.8 6h2.4L12 3.8ZM12 12.2l1.2-2.2H10.8L12 12.2Z" />
+    </svg>
+  );
+}
+
+export function IconFeather(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M20 4.5C12 5.2 6.2 10 4.6 17.4L4 20l2.6-.6C14 17.8 18.8 12 19.5 4Z" />
+      <path d="M4.8 19.2C8 14.4 12 10.4 17 7.6" />
+      <path d="M9.5 13.8h2.6M11.8 11.2h2.6M14 8.8h2.4" />
+    </svg>
+  );
+}
+
+export function IconWall(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3.6" y="4.6" width="16.8" height="14.8" rx="1.6" />
+      <path d="M3.6 9.6h16.8M3.6 14.4h16.8M9.4 9.6v4.8M15 9.6v4.8M12 14.4v5" />
+    </svg>
+  );
+}
+
+export function IconUser(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="12" cy="8" r="3.4" />
+      <path d="M5.4 19.6c.8-3.4 3.4-5.1 6.6-5.1s5.8 1.7 6.6 5.1" />
+    </svg>
+  );
+}
+
+export function IconGear(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="12" cy="12" r="3.2" />
+      <path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.8 5.8l1.7 1.7M16.5 16.5l1.7 1.7M18.2 5.8l-1.7 1.7M7.5 16.5l-1.7 1.7" />
+    </svg>
+  );
+}
+
+export function IconSignOut(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M14 4h3.5A1.5 1.5 0 0 1 19 5.5v13A1.5 1.5 0 0 1 17.5 20H14" />
+      <path d="M10 16l-4-4 4-4" />
+      <path d="M6 12h11" />
+    </svg>
+  );
+}
+
 const GLYPH_ICONS: Record<CelebrationGlyphName, (props: IconProps) => JSX.Element> = {
   home: IconHome,
   friends: IconFriends,

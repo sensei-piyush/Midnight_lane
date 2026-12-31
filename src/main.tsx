@@ -8,6 +8,7 @@ import './styles/journey.css';
 import './styles/promise.css';
 import './styles/wall.css';
 import './styles/auth.css';
+import './styles/nav.css';
 import './styles/admin.css';
 import App from './App';
 import AdminApp from './components/AdminApp';

@@ -300,6 +300,44 @@ export default function AdminApp() {
     }
   };
 
+  const downloadCsv = (filename: string, rows: (string | number)[][]) => {
+    const escape = (value: string | number) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const csv = rows.map((row) => row.map(escape).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportUsersCsv = () =>
+    downloadCsv('midnight-lane-users.csv', [
+      ['id', 'email', 'display_name', 'status', 'warnings', 'created_at', 'last_activity_at', 'resolution_status'],
+      ...users.map((user) => [
+        user.id, user.email, user.displayName, user.status, user.warnings,
+        user.createdAt ?? '', user.lastActivityAt ?? '', user.resolutionStatus ?? '',
+      ]),
+    ]);
+
+  const exportResolutionsCsv = () =>
+    downloadCsv('midnight-lane-resolutions.csv', [
+      ['id', 'user_id', 'email', 'name', 'celebration', 'text', 'cheers', 'status', 'locked', 'created_at'],
+      ...resolutions.map((item) => [
+        item.id, item.userId ?? '', item.userEmail ?? '', item.name, item.celebration,
+        item.text, item.cheers, item.status ?? '', item.locked ? 'true' : 'false', item.createdAt,
+      ]),
+    ]);
+
+  const exportAuditCsv = () =>
+    downloadCsv('midnight-lane-activity.csv', [
+      ['id', 'action', 'target_user_id', 'admin_id', 'admin_email', 'reason', 'created_at'],
+      ...auditEntries.map((entry) => [
+        entry.id, entry.action, entry.targetUserId ?? '', entry.adminId ?? '',
+        entry.adminEmail ?? '', entry.reason, entry.createdAt,
+      ]),
+    ]);
+
   /* ------------------------------ actions ------------------------------ */
 
   const warnUser = (user: AdminUser) =>
@@ -661,6 +699,17 @@ export default function AdminApp() {
                 <span>{label}</span>
               </div>
             ))}
+          </div>
+          <div className="admin-actions">
+            <button type="button" className="btn btn--small btn--outline" onClick={exportUsersCsv}>
+              Export users CSV
+            </button>
+            <button type="button" className="btn btn--small btn--outline" onClick={exportResolutionsCsv}>
+              Export resolutions CSV
+            </button>
+            <button type="button" className="btn btn--small btn--outline" onClick={exportAuditCsv}>
+              Export activity CSV
+            </button>
           </div>
           <h2 className="admin-h2">Recent activity</h2>
           <div className="admin-card">

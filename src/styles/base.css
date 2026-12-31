@@ -36,6 +36,11 @@
   --glass: rgba(7, 17, 34, 0.6);
   --glass-strong: rgba(9, 20, 40, 0.86);
 
+  /* Surfaces + warmth (shared by nav, about, modals, cards) */
+  --card-bg: linear-gradient(180deg, rgba(16, 32, 56, 0.96), rgba(7, 17, 34, 0.98));
+  --cream: #f4eedd;
+  --cream-dim: rgba(244, 238, 221, 0.72);
+
   /* Type */
   --font-display: 'Instrument Serif', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   --font-body: 'Manrope Variable', 'Manrope', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
@@ -51,6 +56,13 @@
 
   /* Texture */
   --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+}
+
+/* Glassmorphism surfaces shared across the site (nav drawer, cards, modals). */
+.surface-glass {
+  background: var(--card-bg);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
 /* ---------------------------------- Reset --------------------------------- */
@@ -408,8 +420,20 @@ fieldset {
   justify-content: space-between;
   gap: 1rem;
   height: var(--header-h);
-  padding: 0 var(--gutter);
+  padding: 0 var(--gutter) 0 0;
   pointer-events: none;
+  animation: header-slide-down 0.8s var(--ease-out) both;
+}
+
+@keyframes header-slide-down {
+  from {
+    transform: translateY(-110%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 .site-header::before {
@@ -494,39 +518,48 @@ fieldset {
 .site-nav {
   display: flex;
   align-items: center;
-  gap: clamp(16px, 2.4vw, 34px);
+  gap: 0.5rem;
+  padding: 0.35rem;
+  border: 1px solid rgba(214, 230, 255, 0.14);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(16, 32, 56, 0.72), rgba(7, 17, 34, 0.66));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .site-nav a {
   position: relative;
-  padding: 0.4rem 0;
+  padding: 0.52rem 1.05rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
   font-size: 0.8rem;
-  font-weight: 550;
-  letter-spacing: 0.03em;
+  font-weight: 650;
+  letter-spacing: 0.04em;
   text-decoration: none;
   color: var(--snow-soft);
-  transition: color 0.25s ease;
-}
-
-.site-nav a::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0.05rem;
-  height: 1px;
-  background: linear-gradient(90deg, var(--gold), transparent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 0.35s var(--ease-out);
+  transition:
+    color 0.25s ease,
+    background 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.2s var(--ease-out);
 }
 
 .site-nav a:hover {
-  color: var(--snow-bright);
+  color: var(--gold-bright);
+  background: linear-gradient(135deg, rgba(240, 201, 138, 0.2), rgba(240, 201, 138, 0.06));
+  border-color: var(--gold-line);
+  box-shadow:
+    0 0 18px rgba(240, 201, 138, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transform: translateY(-1px);
 }
 
-.site-nav a:hover::after {
-  transform: scaleX(1);
+.site-nav a:active {
+  transform: translateY(0) scale(0.98);
 }
 
 .site-header__actions {
@@ -1052,6 +1085,11 @@ fieldset {
 
   .intro {
     display: none;
+  }
+
+  .site-header {
+    animation: none;
+    transform: none;
   }
 
   .grain {

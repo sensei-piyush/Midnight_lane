@@ -30,6 +30,7 @@ export default function SiteFooter({ year }: SiteFooterProps) {
           <a href="#journey">The lane</a>
           <a href="#promise">Leave a promise</a>
           <a href="#wall">The wall</a>
+          <a href="#about">About</a>
           <a href="/admin" className="site-footer__admin">
             <span className="admin-pulse-dot" aria-hidden="true" />
             <IconShield width={14} height={14} aria-hidden="true" />
