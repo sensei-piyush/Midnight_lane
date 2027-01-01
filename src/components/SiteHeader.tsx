@@ -50,27 +50,29 @@ export default function SiteHeader({
 
   return (
     <header className="site-header">
-      <button
-        type="button"
-        className="nav-burger"
-        aria-label="Open menu"
-        aria-haspopup="dialog"
-        onClick={onOpenMenu}
-      >
-        <span aria-hidden="true" />
-        <span aria-hidden="true" />
-        <span aria-hidden="true" />
-      </button>
+      <div className="site-header__left">
+        <button
+          type="button"
+          className="nav-burger"
+          aria-label="Open menu"
+          aria-haspopup="dialog"
+          onClick={onOpenMenu}
+        >
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
+        </button>
 
-      <a className="brand" href="#journey" aria-label="Midnight Lane — back to the lane">
-        <span className="brand__mark" aria-hidden="true">
-          <IconStarFour width={17} height={17} />
-        </span>
-        <span className="brand__text">
-          <span className="brand__name">Midnight Lane</span>
-          <span className="brand__sub">New Year’s {year}</span>
-        </span>
-      </a>
+        <a className="brand" href="#journey" aria-label="Midnight Lane — back to the lane">
+          <span className="brand__mark" aria-hidden="true">
+            <IconStarFour width={17} height={17} />
+          </span>
+          <span className="brand__text">
+            <span className="brand__name">Midnight Lane</span>
+            <span className="brand__sub">New Year’s {year}</span>
+          </span>
+        </a>
+      </div>
 
       <nav className="site-nav" aria-label="Primary">
         <a href="#journey">The lane</a>
